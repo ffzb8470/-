@@ -7,7 +7,7 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import Dataset, DataLoader
 import torch
 
-# 电影类型列表（固定20种）
+# 电影类型列表（MovieLens标准18种）
 ALL_GENRES = [
     'Action', 'Adventure', 'Animation', "Children's", 'Comedy', 'Crime',
     'Documentary', 'Drama', 'Fantasy', 'Film-Noir', 'Horror',
@@ -15,11 +15,15 @@ ALL_GENRES = [
 ]
 
 
+def normalize_user_stats(mean: float, std: float, count: float) -> list:
+    return [mean / 5.0, std / 2.0, count / 1000.0]
+
+
 class MovieRatingDataset(Dataset):
     """PyTorch数据集（含负样本采样）"""
     def __init__(self, users, movies, ratings, genres=None, user_stats=None,
                  is_train=False, n_movies=None, neg_ratio=3,
-                 n_genres=20, n_user_stats=3,
+                 n_genres=18, n_user_stats=3,
                  user_features=None):
         self.users = users.values if hasattr(users, 'values') else users
         self.movies = movies.values if hasattr(movies, 'values') else movies
@@ -199,8 +203,8 @@ class DataPreprocessor:
     def create_dataloaders(self, data_dict: dict, batch_size: int, n_movies: int, 
                           genre_df: pd.DataFrame = None, user_stats_df: pd.DataFrame = None,
                           user_features_df: pd.DataFrame = None,
-                          model_config=None) -> dict:
-        """创建DataLoader（含特征拼接）"""
+                          model_config=None, use_negative_sampling: bool = False) -> dict:
+        """创建DataLoader（含特征拼接）；use_negative_sampling=True 时训练集启用负采样（配BPR用）"""
         import os
         num_workers = 0 if os.name == 'nt' else 2
         dataloaders = {}
@@ -214,18 +218,19 @@ class DataPreprocessor:
                 )
                 genres = np.stack(genres.values)
             
-            # 拼接用户统计特征
+            # 拼接用户统计特征（统一归一化，防止 count 大值导致模型输出饱和）
             user_stats = None
             if user_stats_df is not None and model_config and model_config.use_user_stats:
                 stats_cols = ['user_rating_mean', 'user_rating_std', 'user_rating_count']
                 # 使用字典加速查找，避免 DataFrame 逐行扫描
                 stats_dict = user_stats_df.set_index('userId')[stats_cols].to_dict('index')
                 user_stats = df['userId'].map(
-                    lambda x: list(stats_dict.get(x, [3.5, 1.0, 0]).values())
+                    lambda x: normalize_user_stats(*list(stats_dict.get(x, [3.5, 1.0, 0]).values()))
                 )
                 user_stats = np.stack(user_stats.values)
             
             is_train = (split == 'train')
+            enable_neg = is_train and use_negative_sampling
             
             # 拼接用户画像特征
             user_features = None
@@ -238,8 +243,8 @@ class DataPreprocessor:
             dataset = MovieRatingDataset(
                 df['user'], df['movie'], df['rating'],
                 genres=genres, user_stats=user_stats,
-                is_train=False,
-                n_movies=None,
+                is_train=enable_neg,
+                n_movies=n_movies if enable_neg else None,
                 n_genres=len(ALL_GENRES),
                 n_user_stats=3,
                 user_features=user_features
@@ -258,6 +263,13 @@ class DataPreprocessor:
             pickle.dump(self.user_encoder, f)
         with open(f"{path}/movie_encoder.pkl", "wb") as f:
             pickle.dump(self.movie_encoder, f)
+        # 保存用户画像编码器（若已fit，推理时用于编码性别/年龄/职业特征）
+        for name, encoder in [('gender_encoder', self.gender_encoder),
+                              ('age_encoder', self.age_encoder),
+                              ('occupation_encoder', self.occupation_encoder)]:
+            if hasattr(encoder, 'classes_') and len(encoder.classes_) > 0:
+                with open(f"{path}/{name}.pkl", "wb") as f:
+                    pickle.dump(encoder, f)
         print(f" 编码器已保存至 {path}/")
     
     def get_stats(self, ratings: pd.DataFrame) -> dict:

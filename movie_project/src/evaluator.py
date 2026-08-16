@@ -41,12 +41,17 @@ class Evaluator:
                 user_stats = batch.get('user_stats', None)
                 if user_stats is not None:
                     user_stats = user_stats.to(self.device, non_blocking=True)
+                user_features = batch.get('user_features', None)
+                if user_features is not None:
+                    user_features = user_features.to(self.device, non_blocking=True)
                 
                 kwargs = {}
                 if genres is not None:
                     kwargs['genres'] = genres
                 if user_stats is not None:
                     kwargs['user_stats'] = user_stats
+                if user_features is not None:
+                    kwargs['user_features'] = user_features
                 
                 predictions = self.model(user, movie, **kwargs)
                 

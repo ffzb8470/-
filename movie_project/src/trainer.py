@@ -15,14 +15,14 @@ class Trainer:
         self.n_movies = n_movies  # BPR loss 负采样需要
         
         # 损失函数
-        self.loss_type = config.loss_type
+        self.loss_type = config.training.loss_type
         self.criterion = nn.MSELoss()
         
         # 优化器
         self.optimizer = torch.optim.AdamW(
             model.parameters(),
-            lr=config.learning_rate,
-            weight_decay=config.weight_decay
+            lr=config.training.learning_rate,
+            weight_decay=config.training.weight_decay
         )
         
         # 学习率调度
@@ -38,7 +38,7 @@ class Trainer:
                 self.optimizer,
                 mode='min',
                 factor=0.5,
-                patience=5,
+                patience=3,  # 3轮不降就减半，给早停（patience=5）留出观察窗口
             )
             self.scheduler = main_scheduler
             self.use_warmup = True
@@ -47,13 +47,13 @@ class Trainer:
                 self.optimizer,
                 mode='min',
                 factor=0.5,
-                patience=5,
+                patience=3,  # 3轮不降就减半，给早停（patience=5）留出观察窗口
             )
             self.use_warmup = False
         self.warmup_scheduler = warmup_scheduler if self.warmup_epochs > 0 else None
         
         # 设备
-        self.device = config.device
+        self.device = config.training.device
         self.model.to(self.device)
         
         # 早停
@@ -116,7 +116,7 @@ class Trainer:
             
             if self.loss_type == 'bpr' and self.n_movies:
                 neg_movie = self._sample_negatives(movie)
-                loss = self._bpr_loss(user, neg_movie, movie, **kwargs)
+                loss = self._bpr_loss(user, movie, neg_movie, **kwargs)
             else:
                 predictions = self.model(user, movie, **kwargs)
                 loss = self.criterion(predictions, rating)
@@ -163,8 +163,13 @@ class Trainer:
                 if user_features is not None:
                     kwargs['user_features'] = user_features
                 
-                predictions = self.model(user, movie, **kwargs)
-                loss = self.criterion(predictions, rating)
+                if self.loss_type == 'bpr' and self.n_movies:
+                    # bpr 模式下验证使用与训练一致的 BPR 损失（度量一致）
+                    neg_movie = self._sample_negatives(movie)
+                    loss = self._bpr_loss(user, movie, neg_movie, **kwargs)
+                else:
+                    predictions = self.model(user, movie, **kwargs)
+                    loss = self.criterion(predictions, rating)
                 
                 total_loss += loss.item() * len(user)
                 total_samples += len(user)
@@ -173,10 +178,10 @@ class Trainer:
     
     def train(self) -> dict:
         """完整训练流程"""
-        print(f"\n 开始训练: {self.config.epochs} epochs, 设备: {self.device}")
+        print(f"\n 开始训练: {self.config.training.epochs} epochs, 设备: {self.device}")
         print("="*60)
         
-        for epoch in range(self.config.epochs):
+        for epoch in range(self.config.training.epochs):
             # 训练
             train_loss = self.train_epoch()
             self.train_losses.append(train_loss)
@@ -192,20 +197,20 @@ class Trainer:
                 self.scheduler.step(val_loss)
             
             # 打印日志
-            print(f"Epoch [{epoch+1:02d}/{self.config.epochs}] | "
+            print(f"Epoch [{epoch+1:02d}/{self.config.training.epochs}] | "
                   f"Train Loss: {train_loss:.4f} | "
                   f"Val Loss: {val_loss:.4f} | "
                   f"LR: {self.optimizer.param_groups[0]['lr']:.6f}")
             
-            # 保存最佳模型
+            # 保存最佳模型（warmup期间不累计早停计数，避免预热期学习率未升上来时误杀）
             if val_loss < self.best_val_loss:
                 self.best_val_loss = val_loss
                 self.early_stop_counter = 0
                 self.save_checkpoint(epoch, is_best=True)
                 print("   最佳模型已保存")
-            else:
+            elif epoch >= self.warmup_epochs:  # 预热结束后才开始累计早停计数
                 self.early_stop_counter += 1
-                if self.early_stop_counter >= self.config.patience:
+                if self.early_stop_counter >= self.config.training.patience:
                     print(f"\n 早停触发！最佳验证损失: {self.best_val_loss:.4f}")
                     break
             
@@ -226,6 +231,8 @@ class Trainer:
             'model_state_dict': self.model.state_dict(),
             'optimizer_state_dict': self.optimizer.state_dict(),
             'scheduler_state_dict': self.scheduler.state_dict(),
+            'warmup_scheduler_state_dict': self.warmup_scheduler.state_dict() if self.warmup_scheduler else None,
+            'early_stop_counter': self.early_stop_counter,
             'best_val_loss': self.best_val_loss,
             'train_losses': self.train_losses,
             'val_losses': self.val_losses,

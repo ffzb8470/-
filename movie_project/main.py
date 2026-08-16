@@ -91,8 +91,8 @@ def train(config, logger):
     
     logger.info(f"模型创建完成，参数量: {sum(p.numel() for p in model.parameters()):,}")
     
-    # 训练（Trainer会自动保存模型，无需手动保存）
-    trainer = Trainer(model, loaders['train'], loaders['val'], config.training, n_movies=stats['n_movies'])
+    # 训练（Trainer会自动保存模型，无需手动保存；传入完整Config以便checkpoint保存训练时配置）
+    trainer = Trainer(model, loaders['train'], loaders['val'], config, n_movies=stats['n_movies'])
     history = trainer.train()
     
     # 绘制训练曲线
@@ -151,11 +151,14 @@ def evaluate(config, logger):
     else:
         model_config = config.model.__dict__
     
-    # 模型初始化
+    # 模型初始化（显式传参：避免把 use_genres/use_user_stats 等开关字段展开传给 DeepFM 导致 TypeError）
     model = NCF(
         n_users=stats['n_users'],
         n_movies=stats['n_movies'],
-        **model_config
+        embedding_dim=model_config.get('embedding_dim', 8),
+        hidden_dims=model_config.get('hidden_dims', [32, 16]),
+        dropout=model_config.get('dropout', 0.5),
+        n_genres=model_config.get('n_genres', 18),
     )
     
     # 加载模型权重
@@ -194,11 +197,13 @@ def recommend(config, logger, user_id: int, top_n: int):
         watched_movie_ids = ratings[ratings['userId'] == user_id]['movieId'].tolist()
         logger.info(f"用户 {user_id} 已观看 {len(watched_movie_ids)} 部电影")
     
-    # 推理引擎
+    # 推理引擎（传入 ratings/users 路径以在推理时补传 user_stats/user_features 特征）
     try:
         engine = InferenceEngine(
             model_path=str(model_path),
             movies_path=f"{config.data.dataset_path}/movies.csv",
+            ratings_path=f"{config.data.dataset_path}/ratings.csv",
+            users_path=f"{config.data.dataset_path}/users.csv",
         )
         
         # 生成推荐（传入已观看电影ID进行过滤）

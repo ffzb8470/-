@@ -1,24 +1,46 @@
 import torch
+import numpy as np
 import pandas as pd
 import pickle
 from pathlib import Path
 from typing import List, Dict, Optional
 from src.model import NCF
-from src.config import Config, ModelConfig
+from src.config import Config, DataConfig, ModelConfig, TrainingConfig
+from src.data_preprocessing import ALL_GENRES, normalize_user_stats
 
-# 注册安全全局变量
-torch.serialization.add_safe_globals([Config, ModelConfig])
+# 注册安全全局变量（修复⑧后checkpoint存完整Config，需注册全部配置类）
+torch.serialization.add_safe_globals([Config, DataConfig, ModelConfig, TrainingConfig])
 
 class InferenceEngine:
-    """推理引擎（最终优化版：支持过滤已观看电影）"""
-    def __init__(self, model_path: str, movies_path: str, encoders_path: str = "models"):
+    """推理引擎（支持过滤已观看电影；推理时补传 genres/user_stats/user_features 消除train-serve skew）"""
+    def __init__(self, model_path: str, movies_path: str, encoders_path: str = "models",
+                 ratings_path: Optional[str] = None, users_path: Optional[str] = None):
         self.encoders_path = encoders_path
+        self.ratings_path = ratings_path
+        self.users_path = users_path
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         
         # 加载依赖组件（顺序调整：先加载编码器，再加载模型）
         self.user_encoder, self.movie_encoder = self._load_encoders()
+        self.gender_encoder, self.age_encoder, self.occupation_encoder = self._load_profile_encoders()
         self.movies = self._load_movies(movies_path)
         self.model = self._load_model(model_path)
+        # 用户统计特征/画像缓存（懒加载）
+        self._user_stats_df = None
+        self._users_df = None
+
+    def _load_profile_encoders(self) -> tuple:
+        """加载用户画像编码器（性别/年龄/职业）；文件缺失则返回 None（特征降级为不传）"""
+        encoders_dir = Path(self.encoders_path)
+        encoders = []
+        for name in ['gender_encoder', 'age_encoder', 'occupation_encoder']:
+            p = encoders_dir / f"{name}.pkl"
+            if p.exists():
+                with open(p, "rb") as f:
+                    encoders.append(pickle.load(f))
+            else:
+                encoders.append(None)
+        return tuple(encoders)
 
     def _load_model(self, model_path: str) -> NCF:
         """加载模型（修复配置问题）"""
@@ -118,21 +140,67 @@ class InferenceEngine:
         
         return movies
 
+    def _get_genres_matrix(self, movie_ids: List[int]) -> Optional[np.ndarray]:
+        """为候选电影构造 multi-hot 类型矩阵 [N, n_genres]；数据缺失返回 None"""
+        if 'genres' not in self.movies.columns:
+            return None
+        genre_map = self.movies.set_index('movieId')['genres'].to_dict()
+        matrix = np.zeros((len(movie_ids), len(ALL_GENRES)), dtype=np.float32)
+        for i, mid in enumerate(movie_ids):
+            genres_str = genre_map.get(mid, '')
+            for g in str(genres_str).split('|'):
+                if g in ALL_GENRES:
+                    matrix[i, ALL_GENRES.index(g)] = 1.0
+        return matrix
+
+    def _get_user_stats(self, user_id: int) -> Optional[np.ndarray]:
+        """计算目标用户统计特征 [均值, 方差, 数量]（与训练同一套归一化）；数据缺失或用户不在返回 None"""
+        if self.ratings_path is None or not Path(self.ratings_path).exists():
+            return None
+        if self._user_stats_df is None:
+            ratings = pd.read_csv(self.ratings_path)
+            stats = ratings.groupby('userId').agg(
+                user_rating_mean=('rating', 'mean'),
+                user_rating_std=('rating', 'std'),
+                user_rating_count=('rating', 'count'),
+            )
+            stats['user_rating_std'] = stats['user_rating_std'].fillna(0)
+            self._user_stats_df = stats
+        if user_id not in self._user_stats_df.index:
+            return None
+        row = self._user_stats_df.loc[user_id]
+        # 必须与训练侧 data_preprocessing.normalize_user_stats 完全一致
+        return np.array(normalize_user_stats(
+            row['user_rating_mean'], row['user_rating_std'], row['user_rating_count']
+        ), dtype=np.float32)
+
+    def _get_user_features(self, user_id: int) -> Optional[np.ndarray]:
+        """编码目标用户画像特征 [性别, 年龄, 职业]；任一环节缺失返回 None"""
+        if self.users_path is None or not Path(self.users_path).exists():
+            return None
+        if self.gender_encoder is None or self.age_encoder is None or self.occupation_encoder is None:
+            return None
+        if self._users_df is None:
+            self._users_df = pd.read_csv(self.users_path).set_index('userId')
+        if user_id not in self._users_df.index:
+            return None
+        row = self._users_df.loc[user_id]
+        try:
+            return np.array([
+                self.gender_encoder.transform([row['gender']])[0],
+                self.age_encoder.transform([row['age']])[0],
+                self.occupation_encoder.transform([row['occupation']])[0],
+            ], dtype=np.int64)
+        except Exception:
+            return None
+
     def recommend(
         self, 
         user_id: int, 
         top_n: int = 10, 
         watched_movie_ids: Optional[List[int]] = None
     ) -> List[Dict]:
-        """
-        为指定用户生成推荐（支持过滤已观看电影）
-        Args:
-            user_id: 原始用户ID
-            top_n: 推荐数量
-            watched_movie_ids: 已观看电影的原始ID列表（可选）
-        Returns:
-            推荐结果列表（含电影ID、标题、类型、预测评分）
-        """
+        """为用户生成Top-N推荐（支持过滤已观看电影）"""
         # 1. 验证用户ID有效性
         if user_id not in self.user_encoder.classes_:
             raise ValueError(f"用户ID {user_id} 不在训练数据中（有效用户ID需在编码器记录中）")
@@ -157,6 +225,11 @@ class InferenceEngine:
         if not candidate_movie_ids:
             raise ValueError(f"用户 {user_id} 已观看所有训练集中的电影，无新推荐")
         
+        # 4.5 预计算用户级特征（一次性，供所有候选电影复用）
+        user_stats_vec = self._get_user_stats(user_id)       # np.ndarray [3] 或 None
+        user_feat_vec = self._get_user_features(user_id)     # np.ndarray [3] 或 None
+        genres_matrix = self._get_genres_matrix(candidate_movie_ids)  # [N, n_genres] 或 None
+        
         # 5. 批处理预测（避免显存溢出）
         batch_size = 1024
         all_scores = []
@@ -167,9 +240,21 @@ class InferenceEngine:
             # 转换为tensor
             user_tensor = torch.tensor([user_encoded] * len(batch_mids), dtype=torch.long).to(self.device)
             movie_tensor = torch.tensor(batch_movies_encoded, dtype=torch.long).to(self.device)
+            
+            kwargs = {}
+            if genres_matrix is not None:
+                kwargs['genres'] = torch.tensor(
+                    genres_matrix[i:i+len(batch_mids)], dtype=torch.float32).to(self.device)
+            if user_stats_vec is not None:
+                kwargs['user_stats'] = torch.tensor(
+                    np.tile(user_stats_vec, (len(batch_mids), 1)), dtype=torch.float32).to(self.device)
+            if user_feat_vec is not None:
+                kwargs['user_features'] = torch.tensor(
+                    np.tile(user_feat_vec, (len(batch_mids), 1)), dtype=torch.long).to(self.device)
+            
             # 预测评分
             with torch.no_grad():
-                batch_scores = self.model(user_tensor, movie_tensor)
+                batch_scores = self.model(user_tensor, movie_tensor, **kwargs)
                 all_scores.extend(batch_scores.cpu().numpy().flatten())
         
         # 6. 按评分排序，取Top-N
@@ -196,15 +281,7 @@ class InferenceEngine:
         top_n: int = 10, 
         watched_movie_ids_dict: Optional[Dict[int, List[int]]] = None
     ) -> Dict[int, List[Dict] | Dict[str, str]]:
-        """
-        批量生成推荐
-        Args:
-            user_ids: 原始用户ID列表
-            top_n: 推荐数量
-            watched_movie_ids_dict: 字典{user_id: [watched_mid1, ...]}（可选）
-        Returns:
-            批量推荐结果
-        """
+        """批量生成推荐（单用户失败不影响其他用户）"""
         if watched_movie_ids_dict is None:
             watched_movie_ids_dict = {}
         
