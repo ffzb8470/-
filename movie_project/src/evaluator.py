@@ -1,6 +1,6 @@
 import torch
 import numpy as np
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score, ndcg_score, precision_score, recall_score
 import json
 from pathlib import Path
 from collections import defaultdict
@@ -12,17 +12,6 @@ class Evaluator:
         self.test_loader = test_loader
         self.device = device
         self.n_movies = n_movies
-    
-    def ndcg_at_k(self, scores, k):
-        """计算 NDCG@K"""
-        scores = np.array(scores)
-        # 理想排序（降序）
-        ideal = np.sort(scores)[::-1]
-        if ideal.sum() == 0:
-            return 0.0
-        dcg = np.sum((2**scores[:k] - 1) / np.log2(np.arange(2, k + 2)))
-        idcg = np.sum((2**ideal[:k] - 1) / np.log2(np.arange(2, k + 2)))
-        return dcg / idcg if idcg > 0 else 0.0
     
     def compute_ranking_metrics(self, k=10):
         """计算排序指标：NDCG@K, Recall@K, Precision@K"""
@@ -67,22 +56,20 @@ class Evaluator:
             if len(preds) < k:
                 continue
             
-            # 按预测评分排序
+            # 真实相关标签：评分>=4视为"喜欢"
+            y_true = (true >= 4.0).astype(int)
+            
+            # 预测相关标签：预测得分最高的前 k 个
             top_k_idx = np.argsort(preds)[-k:][::-1]
-            top_k_true = true[top_k_idx]
+            y_pred = np.zeros_like(y_true)
+            y_pred[top_k_idx] = 1
             
             # NDCG@K
-            ndcg = self.ndcg_at_k(top_k_true, k)
-            ndcg_list.append(ndcg)
+            ndcg_list.append(ndcg_score(y_true.reshape(1, -1), preds.reshape(1, -1), k=k))
             
-            # Precision@K: 预测为高分的项目中，实际高分的比例
-            threshold = 4.0  # 评分>=4视为"喜欢"
-            relevant = (top_k_true >= threshold).sum()
-            precision_list.append(relevant / k)
-            
-            # Recall@K: 实际高分的项目中，被预测到的比例
-            total_relevant = (true >= threshold).sum()
-            recall_list.append(relevant / total_relevant if total_relevant > 0 else 0.0)
+            # Precision@K / Recall@K；zero_division=0：无相关项时返回 0.0 而非告警
+            precision_list.append(precision_score(y_true, y_pred, zero_division=0))
+            recall_list.append(recall_score(y_true, y_pred, zero_division=0))
         
         return {
             'NDCG@10': np.mean(ndcg_list) if ndcg_list else 0.0,

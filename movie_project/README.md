@@ -47,13 +47,14 @@ movie_project/
 
 | 指标 | 结果 |
 |------|------|
-| RMSE | 0.8528 |
-| MAE | 0.6712 |
-| R2 | 0.4015 |
-| Acc@0.5 | 45.87% |
-| NDCG@10 | 0.9146 |
-| Recall@10 | 0.4577 |
-| Precision@10 | 0.8055 |
+| RMSE | 0.8525 |
+| MAE | 0.6715 |
+| R2 | 0.4019 |
+| Acc@0.5 | 45.69% |
+| Acc@1.0 | 77.34% |
+| NDCG@10 | 0.8463 |
+| Recall@10 | 0.4581 |
+| Precision@10 | 0.8064 |
 
 ## 快速开始
 
@@ -73,37 +74,37 @@ python main.py --mode recommend --user-id 4169 --top-n 10
 
 ## 推荐示例
 
-### 示例1: 用户10 (历史均分4.11, 401条评分, 喜欢歌舞/爱情/奇幻片, 不喜欢犯罪/黑色电影)
+### 示例1: 用户10 (历史均分4.11, 401条评分, 偏好经典喜剧与悬疑惊悚片)
 
 | 排名 | 电影 | 类型 | 预测评分 |
 |------|------|------|---------|
-| 1 | Sound of Music, The (1965) | Musical | 4.84 |
-| 2 | Wizard of Oz, The (1939) | Adventure, Children's, Drama, Musical | 4.75 |
-| 3 | My Fair Lady (1964) | Musical, Romance | 4.75 |
-| 4 | Wrong Trousers, The (1993) | Animation, Comedy | 4.73 |
-| 5 | Mary Poppins (1964) | Children's, Comedy, Musical | 4.71 |
-| 6 | It Happened One Night (1934) | Comedy | 4.71 |
-| 7 | Close Shave, A (1995) | Animation, Comedy, Thriller | 4.71 |
-| 8 | Sixth Sense, The (1999) | Thriller | 4.70 |
-| 9 | Some Like It Hot (1959) | Comedy, Crime | 4.70 |
-| 10 | Gone with the Wind (1939) | Drama, Romance, War | 4.69 |
+| 1 | It Happened One Night (1934) | Comedy | 4.71 |
+| 2 | Some Like It Hot (1959) | Comedy, Crime | 4.70 |
+| 3 | Diva (1981) | Action, Drama, Mystery, Romance, Thriller | 4.68 |
+| 4 | King and I, The (1956) | Musical | 4.66 |
+| 5 | Remember the Titans (2000) | Drama | 4.65 |
+| 6 | Adventures of Robin Hood, The (1938) | Action, Adventure | 4.64 |
+| 7 | Swing Kids (1993) | Drama, War | 4.62 |
+| 8 | Green Mile, The (1999) | Drama, Thriller | 4.62 |
+| 9 | Suspicion (1941) | Mystery, Thriller | 4.61 |
+| 10 | Gaslight (1944) | Mystery, Thriller | 4.60 |
 
-### 示例2: 用户300 (历史均分4.18, 249条评分, 喜欢黑色电影/战争/恐怖片, 不喜欢科幻/奇幻片)
+### 示例2: 用户300 (历史均分4.18, 249条评分, 偏好科幻/犯罪/剧情经典)
 
 | 排名 | 电影 | 类型 | 预测评分 |
 |------|------|------|---------|
-| 1 | Raiders of the Lost Ark (1981) | Action, Adventure | 4.93 |
-| 2 | Star Wars: Episode IV - A New Hope (1977) | Action, Adventure, Fantasy, Sci-Fi | 4.91 |
-| 3 | Shawshank Redemption, The (1994) | Drama | 4.90 |
-| 4 | Usual Suspects, The (1995) | Crime, Thriller | 4.88 |
-| 5 | Godfather, The (1972) | Action, Crime, Drama | 4.87 |
-| 6 | Matrix, The (1999) | Action, Sci-Fi, Thriller | 4.87 |
-| 7 | Star Wars: Episode V - The Empire Strikes Back (1980) | Action, Adventure, Drama, Sci-Fi, War | 4.86 |
-| 8 | Great Escape, The (1963) | Adventure, War | 4.84 |
-| 9 | Silence of the Lambs, The (1991) | Drama, Thriller | 4.84 |
-| 10 | Sixth Sense, The (1999) | Thriller | 4.83 |
+| 1 | Star Wars: Episode IV - A New Hope (1977) | Action, Adventure, Fantasy, Sci-Fi | 4.91 |
+| 2 | Usual Suspects, The (1995) | Crime, Thriller | 4.88 |
+| 3 | Matrix, The (1999) | Action, Sci-Fi, Thriller | 4.87 |
+| 4 | Schindler's List (1993) | Drama, War | 4.83 |
+| 5 | Wrong Trousers, The (1993) | Animation, Comedy | 4.78 |
+| 6 | Close Shave, A (1995) | Animation, Comedy, Thriller | 4.78 |
+| 7 | Seven Samurai (The Magnificent Seven) (Shichinin no samurai) (1954) | Action, Drama | 4.78 |
+| 8 | 12 Angry Men (1957) | Drama | 4.77 |
+| 9 | Pulp Fiction (1994) | Crime, Drama | 4.74 |
+| 10 | Some Folks Call It a Sling Blade (1993) | Drama, Thriller | 4.71 |
 
-两个用户的推荐结果体现了模型对用户画像的区分能力: 用户10偏好歌舞/爱情片（Top 中 5 部含 Musical），用户300偏向犯罪惊悚和动作片（Crime/Thriller/Action 为主），差异明显。预测评分与用户历史均分基本吻合, 符合实际评分习惯。
+两个用户的推荐结果体现了模型对用户画像的区分能力: 用户10的 Top-10 以好莱坞经典喜剧与悬疑惊悚片为主（It Happened One Night、Some Like It Hot、Suspicion、Gaslight），用户300则集中推荐科幻/犯罪/剧情类经典（Star Wars、The Matrix、Usual Suspects、Pulp Fiction、12 Angry Men），差异明显。预测评分与用户历史均分基本吻合, 符合实际评分习惯。
 
 ## 依赖
 
@@ -111,7 +112,7 @@ torch>=2.0.0
 torchvision>=0.15.0
 pandas>=1.5.0
 numpy>=1.24.0
-scikit-learn>=1.2.0
+scikit-learn>=1.6.0  # ndcg_score 自 1.6 起提供
 matplotlib>=3.6.0
 seaborn>=0.12.0
 tqdm>=4.64.0

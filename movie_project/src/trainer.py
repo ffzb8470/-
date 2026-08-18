@@ -68,10 +68,10 @@ class Trainer:
         self.save_dir = Path("models")
         self.save_dir.mkdir(exist_ok=True)
     
-    def _bpr_loss(self, user, pos_movie, neg_movie):
+    def _bpr_loss(self, user, pos_movie, neg_movie, **kwargs):
         """BPR (Bayesian Personalized Ranking) 损失"""
-        pos_score = self.model(user, pos_movie)
-        neg_score = self.model(user, neg_movie)
+        pos_score = self.model(user, pos_movie, **kwargs)
+        neg_score = self.model(user, neg_movie, **kwargs)
         # BPR loss: -log(sigmoid(pos - neg))
         diff = pos_score - neg_score
         loss = -torch.log(torch.sigmoid(diff) + 1e-10)
