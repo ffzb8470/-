@@ -74,7 +74,7 @@ python main.py --mode recommend --user-id 4169 --top-n 10
 
 ## 推荐示例
 
-### 示例1: 用户10 (历史均分4.11, 401条评分, 偏好经典喜剧与悬疑惊悚片)
+### 示例1: 用户10 (历史均分4.11, 401条评分, 偏好喜剧/剧情, 兼爱爱情与科幻片)
 
 | 排名 | 电影 | 类型 | 预测评分 |
 |------|------|------|---------|
@@ -89,7 +89,7 @@ python main.py --mode recommend --user-id 4169 --top-n 10
 | 9 | Suspicion (1941) | Mystery, Thriller | 4.61 |
 | 10 | Gaslight (1944) | Mystery, Thriller | 4.60 |
 
-### 示例2: 用户300 (历史均分4.18, 249条评分, 偏好科幻/犯罪/剧情经典)
+### 示例2: 用户300 (历史均分4.18, 249条评分, 偏好剧情/动作/喜剧, 兼爱惊悚与战争片)
 
 | 排名 | 电影 | 类型 | 预测评分 |
 |------|------|------|---------|
@@ -104,7 +104,7 @@ python main.py --mode recommend --user-id 4169 --top-n 10
 | 9 | Pulp Fiction (1994) | Crime, Drama | 4.74 |
 | 10 | Some Folks Call It a Sling Blade (1993) | Drama, Thriller | 4.71 |
 
-两个用户的推荐结果体现了模型对用户画像的区分能力: 用户10的 Top-10 以好莱坞经典喜剧与悬疑惊悚片为主（It Happened One Night、Some Like It Hot、Suspicion、Gaslight），用户300则集中推荐科幻/犯罪/剧情类经典（Star Wars、The Matrix、Usual Suspects、Pulp Fiction、12 Angry Men），差异明显。预测评分与用户历史均分基本吻合, 符合实际评分习惯。
+两个用户的推荐结果与各自的历史偏好高度一致: 用户10 的高评分电影以喜剧(46%)与剧情(28%)为主, 其 Top-10 亦以经典喜剧/剧情片领衔（It Happened One Night、Some Like It Hot、Remember the Titans）; 用户300 的历史偏好集中于剧情(43%)/动作(34%)/喜剧(32%), 推荐列表同样覆盖这些类型（Schindler's List、Star Wars、Pulp Fiction）。预测评分与用户历史均分基本吻合, 符合实际评分习惯。
 
 ## 依赖
 
